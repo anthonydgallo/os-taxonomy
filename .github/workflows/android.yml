@@ -1,0 +1,96 @@
+name: Skill Atlas APK
+
+on:
+  push:
+    branches: [android/explore-and-learn, main]
+    paths:
+      - 'android/**'
+      - 'data/**'
+      - '.agents/skills/marble-builder/**'
+      - '.github/workflows/android.yml'
+      - 'LICENSE*'
+      - 'PROVENANCE.md'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'data/**'
+      - '.agents/skills/marble-builder/**'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Validate curriculum
+        run: |
+          npm run validate
+          npm run alignments:generated-check
+          npm test
+      - name: Build and lint release
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon assembleRelease lintRelease \
+            -PatlasVersionCode="$((GITHUB_RUN_NUMBER + 1))" \
+            -PatlasVersionName="1.0.$GITHUB_RUN_NUMBER"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-apk
+          path: android/build/outputs/apk/release/SkillAtlas-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && github.repository == 'anthonydgallo/os-taxonomy'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: skill-atlas-publication
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-apk
+      - name: Sign and verify APK
+        env:
+          KEYSTORE: ${{ secrets.SKILLATLAS_KEYSTORE }}
+          PASSWORD: ${{ secrets.SKILLATLAS_PASSWORD }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/skillatlas.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias skillatlas \
+            --ks-pass env:PASSWORD --out SkillAtlas.apk SkillAtlas-release-unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs SkillAtlas.apk
+          "$tools/zipalign" -c 4 SkillAtlas.apk
+          sha256sum SkillAtlas.apk > SkillAtlas.apk.sha256
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="android-v1.0.$GITHUB_RUN_NUMBER"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already published"
+            exit 0
+          fi
+          gh release create "$tag" SkillAtlas.apk SkillAtlas.apk.sha256 \
+            --target "$GITHUB_SHA" --title "Skill Atlas 1.0.$GITHUB_RUN_NUMBER" \
+            --notes "Signed Android APK for Android 8 or newer. Install SkillAtlas.apk. The SHA-256 file verifies the download. Source commit $GITHUB_SHA."
