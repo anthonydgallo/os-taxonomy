@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+    id 'org.jetbrains.kotlin.android' version '2.2.10'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.10'
+}
+android {
+    namespace 'org.skillatlas'
+    compileSdk 35
+    defaultConfig {
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    buildFeatures { compose true }
+    sourceSets.main.assets.srcDir 'build/catalogue'
+}
+dependencies {
+    implementation 'androidx.activity:activity-compose:1.9.2'
+    implementation 'androidx.compose.material3:material3:1.3.0'
+    implementation 'androidx.compose.material3.adaptive:adaptive:1.0.0'
+    implementation 'androidx.compose.material:material-icons-core:1.7.2'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
+
+def examples = '../.agents/skills/marble-builder/examples'
+tasks.register('catalogue', Exec) {
+    inputs.files('catalogue.py', 'activities.mjs', fileTree('checkpoints'), fileTree('../data'),
+            '../LICENSE', '../LICENSE-CONTENT', '../PROVENANCE.md', fileTree(examples) {
+        exclude 'node_modules/**', 'dist/**'
+    })
+    outputs.dir 'build/catalogue'
+    commandLine 'python3', 'catalogue.py'
+}
+preBuild.dependsOn catalogue
+android.compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+}
+kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)

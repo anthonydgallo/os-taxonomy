@@ -1,0 +1,10 @@
+checkpoint(() => opening.isOpen ? null : state, saved => {
+    document.getElementById('opening-start').click()
+    Object.assign(state,saved)
+    if (saved.stage === 'finish') finish()
+    else if (saved.stage === 'light') startLight()
+    else if (saved.stage.startsWith('path')) startPath()
+    else if (saved.stage === 'explore') startExplore()
+    else if (saved.tasks[saved.taskIndex]) loadTask()
+    else updateWorld()
+})
